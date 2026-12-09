@@ -147,6 +147,13 @@ Nullable!SemVer constraintBase(string constraint)
 	return parseVersionImpl(s, true);
 }
 
+/// True if v is in the same release series as base: same major, or same minor below 1.0.0.
+bool compatible(const SemVer base, const SemVer v)
+{
+	if (base.major != v.major) return false;
+	return base.major > 0 || base.minor == v.minor;
+}
+
 /// True if constraint is an exact pin ("==X.Y.Z" or bare "X.Y.Z").
 bool isPinned(string constraint)
 {
@@ -172,6 +179,11 @@ unittest
 	assert(constraintBase(">=1.0.0 <2.0.0").get.major == 1);
 	assert(constraintBase("*").isNull);
 	assert(constraintBase("~master").isNull);
+
+	assert(compatible(parseSemVer("1.2.0").get, parseSemVer("1.9.0").get));
+	assert(compatible(parseSemVer("1.2.0").get, parseSemVer("2.0.0").get) == false);
+	assert(compatible(parseSemVer("0.9.0").get, parseSemVer("0.9.5").get));
+	assert(compatible(parseSemVer("0.9.0").get, parseSemVer("0.10.0").get) == false);
 
 	assert(isPinned("==1.2.3"));
 	assert(isPinned("1.2.3"));

@@ -10,12 +10,12 @@ dependency "ddlogger" version="==1.0.0"
 
 # Loads libcurl at runtime
 configuration "dynamic" {
-	mainSourceFile "source/app.d"
+	mainSourceFile "source/main.d"
 	subConfiguration "ddcurl" "dynamic"
 }
 
 # Links against libcurl
 configuration "static" {
-	mainSourceFile "source/app.d"
+	mainSourceFile "source/main.d"
 	subConfiguration "ddcurl" "static"
 }

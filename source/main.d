@@ -26,6 +26,7 @@ struct Options
 	bool verbose; /// Log HTTP activity.
 	bool subpackages; /// Also process subpackage directories one level down.
 	bool allowDowngrades; /// Allow targets older than the current constraint.
+	bool major; /// Allow upgrades to a new major version.
 	string[] only; /// Only touch these packages.
 	string[] exclude; /// Never touch these packages.
 	string registry = DEFAULT_REGISTRY; /// Registry base URL.
@@ -46,7 +47,7 @@ struct Plan
 	Dependency dep; /// Dependency.
 	Status status; /// Outcome.
 	string target; /// New constraint, for changed and current.
-	string note; /// Reason, for skipped and failed.
+	string note; /// Reason, for skipped and failed. Newer major version for changed and current.
 }
 
 /// Shared state across recipes.
@@ -73,6 +74,7 @@ int main(string[] args)
 			"x|exclude", "Skip this package (repeatable)", &opt.exclude,
 			"registry", "Registry URL (default: " ~ DEFAULT_REGISTRY ~ ")", &opt.registry,
 			"s|subpackages", "Also process subpackage folders one level down", &opt.subpackages,
+			"m|major", "Allow upgrades across major versions (breaking)", &opt.major,
 			"allow-downgrades", "Allow pinning older than the current constraint", &opt.allowDowngrades,
 			"v|verbose", "Log HTTP requests to stderr", &opt.verbose,
 			"version", "Print version and exit", &showVersion,
@@ -201,11 +203,13 @@ Status processRecipe(ref Context ctx, ref Recipe recipe, const(Recipe) *parent)
 		final switch (p.status)
 		{
 		case Status.changed:
-			writefln("  %-*s  %-*s -> %s", nameWidth, p.dep.name, fromWidth, p.dep.constraint, p.target);
+			writefln("  %-*s  %-*s -> %s%s", nameWidth, p.dep.name, fromWidth, p.dep.constraint, p.target,
+				majorNote(p.note));
 			edits ~= Edit(p.dep.start, p.dep.end, p.target);
 			break;
 		case Status.current:
-			writefln("  %-*s  %-*s    up to date", nameWidth, p.dep.name, fromWidth, p.dep.constraint);
+			writefln("  %-*s  %-*s    up to date%s", nameWidth, p.dep.name, fromWidth, p.dep.constraint,
+				majorNote(p.note));
 			break;
 		case Status.skipped:
 			writefln("  %-*s  %-*s    skipped: %s", nameWidth, p.dep.name, fromWidth, p.dep.constraint, p.note);
@@ -271,6 +275,16 @@ Plan planDependency(ref Context ctx, ref const Dependency dep, string[string] se
 		if (latest.isNull)
 			return skip(p, ctx.opt.pre ? "no releases" : "no stable releases (try --pre)");
 		target = latest.get;
+
+		if (ctx.opt.major == false && compatible(base.get, target) == false)
+		{
+			SemVer series = base.get;
+			Nullable!SemVer compat = ctx.registry.latest(dep.root, ctx.opt.pre, &series);
+			if (compat.isNull)
+				return skip(p, "no compatible release, latest is " ~ target.text ~ " (try --major)");
+			p.note = target.text;
+			target = compat.get;
+		}
 	}
 
 	// e.g. a pre-release newer than the latest stable, or a stale selection
@@ -280,6 +294,12 @@ Plan planDependency(ref Context ctx, ref const Dependency dep, string[string] se
 	p.target = "==" ~ target.text;
 	p.status = p.target == dep.constraint ? Status.current : Status.changed;
 	return p;
+}
+
+/// Hint for a newer major version, or empty if none.
+string majorNote(string newer)
+{
+	return newer.length ? "  (" ~ newer ~ " with --major)" : null;
 }
 
 /// Plan p marked as skipped with a reason.

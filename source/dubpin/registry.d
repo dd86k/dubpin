@@ -43,12 +43,17 @@ final class Registry
 		return list;
 	}
 
-	/// Newest version of pkg, including pre-releases if pre is set, or null if none.
-	Nullable!SemVer latest(string pkg, bool pre)
+	/// Newest version of pkg, including pre-releases if pre is set and only
+	/// those compatible with series if not null, or null if none.
+	Nullable!SemVer latest(string pkg, bool pre, const(SemVer) *series = null)
 	{
 		const(SemVer)[] list = versions(pkg);
 		foreach_reverse (ref const SemVer v; list)
-			if (pre || v.prerelease == false) return nullable(cast(SemVer)v);
+		{
+			if (pre == false && v.prerelease) continue;
+			if (series && compatible(*series, v) == false) continue;
+			return nullable(cast(SemVer)v);
+		}
 		return Nullable!SemVer.init;
 	}
 

@@ -6,7 +6,7 @@ Upgrades your DUB dependencies and pins them to exact versions, like
 ```
 $ dubpin
 dub.sdl
-  ddcurl         ~>0.9.0 -> ==1.0.0
+  ddcurl         ~>0.9.0 -> ==0.9.4  (1.0.0 with --major)
   silly          ==1.1.1    up to date
   unit-threaded  2.1.0   -> ==2.2.6
 ```
@@ -19,8 +19,9 @@ understand.
 - Edits recipes in place, so comments and formatting survive.
 - Leaves path, repository, and local subpackage dependencies alone.
 - Never downgrades unless you pass `--allow-downgrades`.
-- Uses the highest stable release from <https://code.dlang.org>. Pass `--pre`
-  to allow pre-releases.
+- Uses the highest stable release from <https://code.dlang.org> in the same
+  series (same major, or same minor below 1.0.0). Pass `--major` to cross into
+  breaking releases and `--pre` to allow pre-releases.
 
 ## Build
 
@@ -36,6 +37,7 @@ dubpin                    # upgrade ./dub.{json,sdl}
 dubpin -n                 # dry run
 dubpin -c                 # CI: exit 1 if anything is unpinned or outdated
 dubpin -p                 # pin only, no upgrades, no network
+dubpin -m                 # also take breaking (major) upgrades
 dubpin -s                 # also do subpackage folders one level down
 dubpin -x vibe-d ../lib   # skip vibe-d, run on another project
 ```
@@ -45,6 +47,7 @@ dubpin -x vibe-d ../lib   # skip vibe-d, run on another project
 | `-n`, `--dry-run` | Show changes without writing |
 | `-c`, `--check` | Show changes, exit 1 if any (implies `-n`) |
 | `-p`, `--pin-only` | Pin from `dub.selections.json` or the constraint itself |
+| `-m`, `--major` | Allow upgrades across major versions |
 | `--pre` | Allow pre-release versions |
 | `-o`, `--only PKG` | Only process this package (repeatable) |
 | `-x`, `--exclude PKG` | Skip this package (repeatable) |
