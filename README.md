@@ -1,0 +1,60 @@
+# dubpin 📌
+
+Upgrades your DUB dependencies and pins them to exact versions, like
+[pinact](https://github.com/suzuki-shunsuke/pinact) but for D.
+
+```
+$ dubpin
+dub.sdl
+  ddcurl         ~>0.9.0 -> ==1.0.0
+  silly          ==1.1.1    up to date
+  unit-threaded  2.1.0   -> ==2.2.6
+```
+
+`~>1.0.0`, `>=1.0.0`, and plain `1.0.0` all become `==X.Y.Z`. Builds stay
+reproducible even if you ignore `dub.selections.json`, which we totally
+understand.
+
+- Works on `dub.json`, `dub.sdl`, and `package.json`.
+- Edits recipes in place, so comments and formatting survive.
+- Leaves path, repository, and local subpackage dependencies alone.
+- Never downgrades unless you pass `--allow-downgrades`.
+- Uses the highest stable release from <https://code.dlang.org>. Pass `--pre`
+  to allow pre-releases.
+
+## Build
+
+```sh
+dub build              # loads libcurl at runtime
+dub build -c static    # links libcurl
+```
+
+## Usage
+
+```sh
+dubpin                    # upgrade ./dub.{json,sdl}
+dubpin -n                 # dry run
+dubpin -c                 # CI: exit 1 if anything is unpinned or outdated
+dubpin -p                 # pin only, no upgrades, no network
+dubpin -s                 # also do subpackage folders one level down
+dubpin -x vibe-d ../lib   # skip vibe-d, run on another project
+```
+
+| Option | |
+|---|---|
+| `-n`, `--dry-run` | Show changes without writing |
+| `-c`, `--check` | Show changes, exit 1 if any (implies `-n`) |
+| `-p`, `--pin-only` | Pin from `dub.selections.json` or the constraint itself |
+| `--pre` | Allow pre-release versions |
+| `-o`, `--only PKG` | Only process this package (repeatable) |
+| `-x`, `--exclude PKG` | Skip this package (repeatable) |
+| `-s`, `--subpackages` | Also process subpackage folders one level down |
+| `--allow-downgrades` | Allow pinning older than the current constraint |
+| `--registry URL` | Registry URL (default: `https://code.dlang.org`) |
+| `-v`, `--verbose` | Log HTTP requests to stderr |
+
+Exit codes: `0` ok, `1` errors or pending changes with `-c`, `2` bad options.
+
+## License
+
+MIT-0

@@ -1,0 +1,21 @@
+name "dubpin"
+description "Upgrade and pin DUB dependencies"
+authors "dd86k <dd@dax.moe>"
+copyright "Copyright © 2026, dd86k <dd@dax.moe>"
+license "MIT-0"
+targetType "executable"
+
+dependency "ddcurl" version="==1.0.0"
+dependency "ddlogger" version="==1.0.0"
+
+# Loads libcurl at runtime
+configuration "dynamic" {
+	mainSourceFile "source/app.d"
+	subConfiguration "ddcurl" "dynamic"
+}
+
+# Links against libcurl
+configuration "static" {
+	mainSourceFile "source/app.d"
+	subConfiguration "ddcurl" "static"
+}
