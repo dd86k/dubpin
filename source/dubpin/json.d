@@ -29,9 +29,22 @@ struct JNode
 	/// Member value with the given key, or null.
 	inout(JNode)* opBinaryRight(string op : "in")(string key) inout
 	{
+		inout(JMember) *m = member(key);
+		return m ? &m.value : null;
+	}
+
+	/// Member with the given key, or null.
+	inout(JMember)* member(string key) inout
+	{
 		foreach (ref inout(JMember) m; members)
-			if (m.key == key) return &m.value;
+			if (m.key == key) return &m;
 		return null;
+	}
+
+	/// Offset past the value, closing quote included.
+	size_t outerEnd() const
+	{
+		return type == Type.str ? end + 1 : end;
 	}
 }
 
@@ -39,6 +52,7 @@ struct JNode
 struct JMember
 {
 	string key; /// Decoded key.
+	size_t start; /// Offset of the opening quote of the key.
 	JNode value; /// Value.
 }
 
@@ -102,12 +116,32 @@ private void collectDependencies(ref const JNode obj, ref Recipe r)
 				continue;
 			}
 			Dependency d = Dependency(dep.key, ver.str, ver.start, ver.end);
+			d.bare = dep.value.type == JNode.Type.str;
+			if (d.bare == false) d.attribute = dep.value.member("version").start;
 			if (repo)
-				r.repositories ~= RepoDependency(d, repo.str);
+			{
+				RepoDependency rd = RepoDependency(d, repo.str, removalSpan(dep.value, "repository"));
+				if (dep.value.members.length == 2)
+					rd.object = Span(dep.value.start, dep.value.end);
+				r.repositories ~= rd;
+			}
 			else
 				r.dependencies ~= d;
 		}
 	}
+}
+
+/// Text to remove to drop a member and one comma from an object with other members.
+private Span removalSpan(ref const JNode obj, string key)
+{
+	foreach (size_t i, ref const JMember m; obj.members)
+	{
+		if (m.key != key) continue;
+		if (i + 1 < obj.members.length)
+			return Span(m.start, obj.members[i + 1].start);
+		return Span(obj.members[i - 1].value.outerEnd, m.value.outerEnd);
+	}
+	assert(0, "member not found");
 }
 
 /// Recursive descent JSON parser over a string.
@@ -177,7 +211,7 @@ private struct JParser
 			skipWhite();
 			if (i >= s.length || s[i] != ':') fail("expected ':'");
 			++i;
-			n.members ~= JMember(key.str, parseValue());
+			n.members ~= JMember(key.str, key.start - 1, parseValue());
 			skipWhite();
 			if (i >= s.length) fail("unterminated object");
 			if (s[i] == ',') { ++i; continue; }

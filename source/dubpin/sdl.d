@@ -4,6 +4,7 @@
 /// attributes is tokenized. Other literals are kept as opaque tokens.
 module dubpin.sdl;
 
+import std.ascii : isWhite;
 import std.conv : text;
 import std.string : startsWith;
 import dubpin.recipe;
@@ -65,6 +66,7 @@ private void handleTag(ref Recipe r, Token[] tag, int depth)
 	Dependency d;
 	d.name = tag[1].value;
 	string repository;
+	Span removal;
 	bool hasVersion, hasRepository;
 	for (size_t i = 2; i + 2 < tag.length; ++i)
 	{
@@ -77,6 +79,7 @@ private void handleTag(ref Recipe r, Token[] tag, int depth)
 		case "repository":
 			if (val.kind != Kind.str) return;
 			repository = val.value;
+			removal = Span(blankStart(r.text, tag[i - 1], tag[i].start), val.end + 1);
 			hasRepository = true;
 			break;
 		case "version":
@@ -84,6 +87,7 @@ private void handleTag(ref Recipe r, Token[] tag, int depth)
 			d.constraint = val.value;
 			d.start = val.start;
 			d.end = val.end;
+			d.attribute = tag[i].start;
 			hasVersion = true;
 			break;
 		default:
@@ -92,9 +96,23 @@ private void handleTag(ref Recipe r, Token[] tag, int depth)
 	}
 	if (hasVersion == false) return;
 	if (hasRepository)
-		r.repositories ~= RepoDependency(d, repository);
+		r.repositories ~= RepoDependency(d, repository, removal);
 	else
 		r.dependencies ~= d;
+}
+
+/// Offset of the blanks and line continuations between prev and pos.
+private size_t blankStart(string s, Token prev, size_t pos)
+{
+	size_t prevEnd = prev.kind == Kind.str ? prev.end + 1 : prev.end;
+	size_t start = pos;
+	while (start > prevEnd && (isWhite(s[start - 1]) || s[start - 1] == '\\')) --start;
+	if (start == prevEnd) return start;
+
+	// A comment is in the way, stay on its line
+	start = pos;
+	while (s[start - 1] == ' ' || s[start - 1] == '\t') --start;
+	return start;
 }
 
 /// Token kind.

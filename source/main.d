@@ -29,6 +29,8 @@ struct Options
 	bool subpackages; /// Also process subpackage directories one level down.
 	bool allowDowngrades; /// Allow targets older than the current constraint.
 	bool major; /// Allow upgrades to a new major version.
+	bool toCommit; /// Turn registry versions into repository commits.
+	bool toVersion; /// Turn repository commits into registry versions.
 	string[] only; /// Only touch these packages.
 	string[] exclude; /// Never touch these packages.
 	string registry = DEFAULT_REGISTRY; /// Registry base URL.
@@ -48,7 +50,7 @@ struct Plan
 {
 	Dependency dep; /// Dependency.
 	Status status; /// Outcome.
-	string target; /// New constraint, for changed.
+	Edit[] edits; /// Recipe edits, for changed.
 	string from; /// Current constraint for display.
 	string to; /// New constraint for display.
 	string note; /// Reason, for skipped and failed. Newer major version for changed and current.
@@ -82,6 +84,8 @@ int main(string[] args)
 			"registry", "Registry URL (default: " ~ DEFAULT_REGISTRY ~ ")", &opt.registry,
 			"s|subpackages", "Also process subpackage folders one level down", &opt.subpackages,
 			"m|major", "Allow upgrades across major versions (breaking)", &opt.major,
+			"to-commit", "Turn registry versions into repository commits", &opt.toCommit,
+			"to-version", "Turn repository commits into registry versions, if released there", &opt.toVersion,
 			"allow-downgrades", "Allow pinning older than the current constraint", &opt.allowDowngrades,
 			"v|verbose", "Log HTTP requests and git commands to stderr", &opt.verbose,
 			"version", "Print version and exit", &showVersion,
@@ -105,6 +109,11 @@ int main(string[] args)
 	{
 		writeln("dubpin ", DUBPIN_VERSION);
 		return 0;
+	}
+	if (opt.toCommit && opt.toVersion)
+	{
+		stderr.writeln("error: --to-commit and --to-version cannot be combined");
+		return 2;
 	}
 	if (opt.check) opt.dryRun = true;
 	while (opt.registry.length && opt.registry[$ - 1] == '/')
@@ -193,7 +202,7 @@ Status processRecipe(ref Context ctx, ref Recipe recipe, const(Recipe) *parent)
 
 	Plan[] plans;
 	foreach (ref const Dependency dep; recipe.dependencies)
-		if (ignored(dep) == false) plans ~= planDependency(ctx, dep, selected);
+		if (ignored(dep) == false) plans ~= planDependency(ctx, recipe, dep, selected);
 	foreach (ref const RepoDependency dep; recipe.repositories)
 		if (ignored(dep.base) == false) plans ~= planRepository(ctx, dep);
 	plans.sort!((a, b) => a.dep.start < b.dep.start);
@@ -221,7 +230,7 @@ Status processRecipe(ref Context ctx, ref Recipe recipe, const(Recipe) *parent)
 		case Status.changed:
 			writefln("  %-*s  %-*s -> %s%s", nameWidth, p.dep.name, fromWidth, p.from, p.to,
 				majorNote(p.note));
-			edits ~= Edit(p.dep.start, p.dep.end, p.target);
+			edits ~= p.edits;
 			break;
 		case Status.current:
 			writefln("  %-*s  %-*s    up to date%s", nameWidth, p.dep.name, fromWidth, p.from,
@@ -246,7 +255,7 @@ Status processRecipe(ref Context ctx, ref Recipe recipe, const(Recipe) *parent)
 }
 
 /// Decide the pinned constraint for dep. selected maps package names to dub.selections.json versions.
-Plan planDependency(ref Context ctx, ref const Dependency dep, string[string] selected)
+Plan planDependency(ref Context ctx, ref const Recipe recipe, ref const Dependency dep, string[string] selected)
 {
 	Plan p = Plan(dep);
 	p.from = dep.constraint;
@@ -277,12 +286,7 @@ Plan planDependency(ref Context ctx, ref const Dependency dep, string[string] se
 	else
 	{
 		const(SemVer)[] versions;
-		try
-		{
-			if (ctx.registry is null)
-				ctx.registry = new Registry(ctx.opt.registry, "dubpin/" ~ DUBPIN_VERSION);
-			versions = ctx.registry.versions(dep.root);
-		}
+		try versions = registryOf(ctx).versions(dep.root);
 		catch (Exception e)
 		{
 			p.status = Status.failed;
@@ -296,10 +300,40 @@ Plan planDependency(ref Context ctx, ref const Dependency dep, string[string] se
 	if (base.get > target && ctx.opt.allowDowngrades == false)
 		return skip(p, (ctx.opt.pinOnly ? "selected " : "latest ") ~ target.text ~ " is older");
 
-	p.target = "==" ~ target.text;
-	p.to = p.target;
-	p.status = p.target == dep.constraint ? Status.current : Status.changed;
+	if (ctx.opt.toCommit)
+	{
+		PackageSource src;
+		try src = registryOf(ctx).source(dep.root);
+		catch (Exception e)
+		{
+			p.status = Status.failed;
+			p.note = e.msg;
+			return p;
+		}
+		Nullable!Commit commit = src.releases.commitOf(target);
+		if (src.repository && commit.isNull == false)
+		{
+			p.to = commit.get.abbrev ~ " (" ~ target.text ~ ")";
+			p.edits = toRepositoryEdits(recipe, dep, src.repository, commit.get.hash);
+			p.status = Status.changed;
+			return p;
+		}
+		warn(dep.name, ": no known ", src.repository ? "commit for " ~ target.text : "git repository",
+			", keeping version");
+	}
+
+	p.to = "==" ~ target.text;
+	p.edits = [Edit(dep.start, dep.end, p.to)];
+	p.status = p.to == dep.constraint ? Status.current : Status.changed;
 	return p;
+}
+
+/// Registry client of ctx, created on first use.
+Registry registryOf(ref Context ctx)
+{
+	if (ctx.registry is null)
+		ctx.registry = new Registry(ctx.opt.registry, "dubpin/" ~ DUBPIN_VERSION);
+	return ctx.registry;
 }
 
 /// Decide the commit for a repository dependency from the version tags of its remote.
@@ -315,6 +349,24 @@ Plan planRepository(ref Context ctx, ref const RepoDependency dep)
 		return skip(p, "not a commit hash");
 	Commit commit = parsed.get;
 	p.from = commit.abbrev;
+
+	if (ctx.opt.toVersion)
+	{
+		PackageSource src;
+		try src = registryOf(ctx).source(dep.root);
+		catch (PackageNotFoundException) {} // Same as having no releases
+		catch (Exception e)
+		{
+			p.status = Status.failed;
+			p.note = e.msg;
+			return p;
+		}
+		// Matching commits, not tags, keeps forks from becoming upstream versions
+		Nullable!SemVer released = src.releases.versionOf(commit);
+		if (released.isNull == false)
+			return planVersion(ctx, p, dep, released.get, src.releases.versions);
+		warn(dep.name, ": commit ", commit.abbrev, " is not a registry release, keeping commit");
+	}
 
 	// A commit is already a pin
 	if (ctx.opt.pinOnly)
@@ -360,9 +412,34 @@ Plan planRepository(ref Context ctx, ref const RepoDependency dep)
 		return p;
 	}
 
-	Commit next = releases.commitOf(target);
-	p.target = next.hash;
+	Commit next = releases.commitOf(target).get;
+	p.edits = [Edit(dep.start, dep.end, next.hash)];
 	p.to = next.abbrev ~ " (" ~ target.text ~ ")";
+	p.status = Status.changed;
+	return p;
+}
+
+/// Plan turning a repository dependency at version base into a registry version, upgraded if possible.
+Plan planVersion(ref Context ctx, Plan p, ref const RepoDependency dep, SemVer base, const(SemVer)[] versions)
+{
+	p.from ~= " (" ~ base.text ~ ")";
+
+	SemVer target = base;
+	if (ctx.opt.pinOnly == false)
+	{
+		// The conversion goes ahead at base when there is no upgrade
+		Plan upgrade = p;
+		SemVer best;
+		if (pickTarget(upgrade, best, base, versions, ctx.opt) &&
+			(best > base || ctx.opt.allowDowngrades))
+		{
+			target = best;
+			p.note = upgrade.note;
+		}
+	}
+
+	p.to = "==" ~ target.text;
+	p.edits = toVersionEdits(dep, p.to);
 	p.status = Status.changed;
 	return p;
 }

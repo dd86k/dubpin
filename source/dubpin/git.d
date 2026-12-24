@@ -78,12 +78,12 @@ struct Releases
 		return Nullable!SemVer.init;
 	}
 
-	/// Commit tagged with ver, which must be listed.
-	Commit commitOf(SemVer ver) const
+	/// Commit tagged with ver, or null if not listed.
+	Nullable!Commit commitOf(SemVer ver) const
 	{
 		foreach (ref const Release r; list)
-			if (r.ver.text == ver.text) return r.commit;
-		assert(0, "version not listed");
+			if (r.ver.text == ver.text) return nullable(cast(Commit)r.commit);
+		return Nullable!Commit.init;
 	}
 }
 
@@ -206,7 +206,7 @@ unittest
 		B ~ "\trefs/tags/2.0.0-rc.1\n");
 	assert(r.list.length == 3);
 	assert(r.list[0] == Release(parseSemVer("1.2.0").get, Commit(A)));
-	assert(r.commitOf(parseSemVer("1.10.0").get) == Commit(C));
+	assert(r.commitOf(parseSemVer("1.10.0").get).get == Commit(C));
 	assert(r.versionOf(parseCommit("BBBBBBB").get).get.text == "2.0.0-rc.1");
 	assert(r.versionOf(parseCommit("abcdef0").get).isNull);
 	assert(parseReleases("").list.length == 0);
