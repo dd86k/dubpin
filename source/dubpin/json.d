@@ -42,7 +42,7 @@ struct JMember
 	JNode value; /// Value.
 }
 
-/// Fill r.name and r.dependencies from the JSON recipe in r.text.
+/// Fill r.name and the dependencies from the JSON recipe in r.text.
 void parseJsonRecipe(ref Recipe r)
 {
 	JParser p = JParser(r.text);
@@ -53,13 +53,13 @@ void parseJsonRecipe(ref Recipe r)
 	if (const(JNode) *jname = "name" in root)
 		if (jname.type == JNode.Type.str) r.name = jname.str;
 
-	collectPackage(root, r.dependencies);
+	collectPackage(root, r);
 }
 
 /// Collect dependencies of a package object, its configurations and inline subpackages.
-private void collectPackage(ref const JNode pkg, ref Dependency[] deps)
+private void collectPackage(ref const JNode pkg, ref Recipe r)
 {
-	collectDependencies(pkg, deps);
+	collectDependencies(pkg, r);
 	foreach (string key; ["configurations", "subPackages"])
 	{
 		const(JNode) *jlist = key in pkg;
@@ -68,15 +68,15 @@ private void collectPackage(ref const JNode pkg, ref Dependency[] deps)
 		{
 			if (item.type != JNode.Type.object) continue;
 			if (key == "subPackages")
-				collectPackage(item, deps);
+				collectPackage(item, r);
 			else
-				collectDependencies(item, deps);
+				collectDependencies(item, r);
 		}
 	}
 }
 
-/// Collect registry dependencies from "dependencies" members of obj.
-private void collectDependencies(ref const JNode obj, ref Dependency[] deps)
+/// Collect registry and repository dependencies from "dependencies" members of obj.
+private void collectDependencies(ref const JNode obj, ref Recipe r)
 {
 	foreach (ref const JMember m; obj.members)
 	{
@@ -85,22 +85,27 @@ private void collectDependencies(ref const JNode obj, ref Dependency[] deps)
 
 		foreach (ref const JMember dep; m.value.members)
 		{
-			const(JNode) *ver;
+			const(JNode) *ver, repo;
 			switch (dep.value.type)
 			{
 			case JNode.Type.str:
 				ver = &dep.value;
 				break;
 			case JNode.Type.object:
-				// Path and repository dependencies are not on the registry
-				if ("path" in dep.value || "repository" in dep.value) continue;
+				if ("path" in dep.value) continue;
+				repo = "repository" in dep.value;
+				if (repo && repo.type != JNode.Type.str) continue;
 				ver = "version" in dep.value;
 				if (ver is null || ver.type != JNode.Type.str) continue;
 				break;
 			default:
 				continue;
 			}
-			deps ~= Dependency(dep.key, ver.str, ver.start, ver.end);
+			Dependency d = Dependency(dep.key, ver.str, ver.start, ver.end);
+			if (repo)
+				r.repositories ~= RepoDependency(d, repo.str);
+			else
+				r.dependencies ~= d;
 		}
 	}
 }
@@ -273,6 +278,10 @@ unittest
 	string[] names;
 	foreach (d; r.dependencies) names ~= d.name;
 	assert(names == ["a", "b", "escaped", "e", "demo:core", "f"]);
+	assert(r.repositories.length == 1);
+	assert(r.repositories[0].name == "d");
+	assert(r.repositories[0].repository == "git+https://x/d.git");
+	assert(r.text[r.repositories[0].start .. r.repositories[0].end] == "abc");
 	assert(r.text[r.dependencies[0].start .. r.dependencies[0].end] == "~>1.0.0");
 	assert(r.text[r.dependencies[1].start .. r.dependencies[1].end] == "1.2.3");
 

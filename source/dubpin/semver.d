@@ -154,6 +154,19 @@ bool compatible(const SemVer base, const SemVer v)
 	return base.major > 0 || base.minor == v.minor;
 }
 
+/// Newest version in an ascending list, including pre-releases if pre is set and
+/// only those compatible with series if not null, or null if none.
+Nullable!SemVer latestVersion(const(SemVer)[] list, bool pre, const(SemVer) *series = null)
+{
+	foreach_reverse (ref const SemVer v; list)
+	{
+		if (pre == false && v.prerelease) continue;
+		if (series && compatible(*series, v) == false) continue;
+		return nullable(cast(SemVer)v);
+	}
+	return Nullable!SemVer.init;
+}
+
 /// True if constraint is an exact pin ("==X.Y.Z" or bare "X.Y.Z").
 bool isPinned(string constraint)
 {

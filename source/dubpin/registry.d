@@ -3,7 +3,7 @@ module dubpin.registry;
 
 import std.algorithm.sorting : sort;
 import std.json : JSONException, JSONType, JSONValue, parseJSON;
-import std.typecons : Nullable, nullable;
+import std.typecons : Nullable;
 import std.uri : encodeComponent;
 import ddcurl.http : HTTPClient, HTTPResponse;
 import dubpin.semver;
@@ -41,20 +41,6 @@ final class Registry
 		SemVer[] list = parseVersions(res.text);
 		cache[pkg] = list;
 		return list;
-	}
-
-	/// Newest version of pkg, including pre-releases if pre is set and only
-	/// those compatible with series if not null, or null if none.
-	Nullable!SemVer latest(string pkg, bool pre, const(SemVer) *series = null)
-	{
-		const(SemVer)[] list = versions(pkg);
-		foreach_reverse (ref const SemVer v; list)
-		{
-			if (pre == false && v.prerelease) continue;
-			if (series && compatible(*series, v) == false) continue;
-			return nullable(cast(SemVer)v);
-		}
-		return Nullable!SemVer.init;
 	}
 
 private:

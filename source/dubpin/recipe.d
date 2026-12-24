@@ -10,7 +10,7 @@ import std.file : exists, isDir, readText;
 import std.path : baseName, buildNormalizedPath, buildPath, extension;
 import std.string : indexOf;
 
-/// Registry dependency found in a recipe.
+/// Dependency with a version found in a recipe.
 struct Dependency
 {
 	string name; /// Package name, may include ":subpackage".
@@ -32,6 +32,14 @@ struct Dependency
 	}
 }
 
+/// Dependency fetched from a repository, with a commit hash as its constraint.
+struct RepoDependency
+{
+	Dependency base; /// Name and version.
+	string repository; /// Repository as written ("git+https://...").
+	alias base this;
+}
+
 /// Recipe file format.
 enum Format
 {
@@ -39,7 +47,7 @@ enum Format
 	json, /// dub.json or package.json
 }
 
-/// Loaded recipe with its registry dependencies.
+/// Loaded recipe with its dependencies, path ones excluded.
 struct Recipe
 {
 	string path; /// File path.
@@ -47,6 +55,7 @@ struct Recipe
 	string text; /// Original file content.
 	string name; /// Package name, or null if missing.
 	Dependency[] dependencies; /// Registry dependencies in file order.
+	RepoDependency[] repositories; /// Repository dependencies in file order.
 }
 
 /// Replacement of a dependency's constraint text.

@@ -8,7 +8,7 @@ import std.conv : text;
 import std.string : startsWith;
 import dubpin.recipe;
 
-/// Fill r.name and r.dependencies from the SDLang recipe in r.text.
+/// Fill r.name and the dependencies from the SDLang recipe in r.text.
 void parseSdlRecipe(ref Recipe r)
 {
 	Lexer lex = Lexer(r.text);
@@ -46,7 +46,7 @@ void parseSdlRecipe(ref Recipe r)
 	}
 }
 
-/// Record the package name or a registry dependency from one tag's tokens.
+/// Record the package name or a dependency from one tag's tokens.
 private void handleTag(ref Recipe r, Token[] tag, int depth)
 {
 	if (tag.length < 2 || tag[0].kind != Kind.ident || tag[1].kind != Kind.str) return;
@@ -64,16 +64,21 @@ private void handleTag(ref Recipe r, Token[] tag, int depth)
 
 	Dependency d;
 	d.name = tag[1].value;
-	bool hasVersion;
+	string repository;
+	bool hasVersion, hasRepository;
 	for (size_t i = 2; i + 2 < tag.length; ++i)
 	{
 		if (tag[i].kind != Kind.ident || tag[i + 1].kind != Kind.equals) continue;
 		Token val = tag[i + 2];
 		switch (tag[i].value)
 		{
-		case "path", "repository":
-			// Not on the registry
+		case "path":
 			return;
+		case "repository":
+			if (val.kind != Kind.str) return;
+			repository = val.value;
+			hasRepository = true;
+			break;
 		case "version":
 			if (val.kind != Kind.str) return;
 			d.constraint = val.value;
@@ -85,7 +90,11 @@ private void handleTag(ref Recipe r, Token[] tag, int depth)
 		}
 		i += 2;
 	}
-	if (hasVersion) r.dependencies ~= d;
+	if (hasVersion == false) return;
+	if (hasRepository)
+		r.repositories ~= RepoDependency(d, repository);
+	else
+		r.dependencies ~= d;
 }
 
 /// Token kind.
@@ -304,6 +313,10 @@ subPackage {
 	string[] names;
 	foreach (d; r.dependencies) names ~= d.name;
 	assert(names == ["a", "b", "e", "f", "g", "demo:core"], text(names));
+	assert(r.repositories.length == 1);
+	assert(r.repositories[0].name == "d");
+	assert(r.repositories[0].repository == "git+https://x/d.git");
+	assert(r.text[r.repositories[0].start .. r.repositories[0].end] == "abc");
 	foreach (d; r.dependencies)
 		assert(r.text[d.start .. d.end] == d.constraint);
 

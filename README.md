@@ -17,7 +17,10 @@ understand.
 
 - Works on `dub.json`, `dub.sdl`, and `package.json`.
 - Edits recipes in place, so comments and formatting survive.
-- Leaves path, repository, and local subpackage dependencies alone.
+- Upgrades `repository` commits to the commit of the newest version tag, if the
+  current commit is tagged too. Needs `git` in PATH, skipped with a warning
+  otherwise.
+- Leaves path and local subpackage dependencies alone.
 - Never downgrades unless you pass `--allow-downgrades`.
 - Uses the highest stable release from <https://code.dlang.org> in the same
   series (same major, or same minor below 1.0.0). Pass `--major` to cross into
@@ -54,7 +57,7 @@ dubpin -x vibe-d ../lib   # skip vibe-d, run on another project
 | `-s`, `--subpackages` | Also process subpackage folders one level down |
 | `--allow-downgrades` | Allow pinning older than the current constraint |
 | `--registry URL` | Registry URL (default: `https://code.dlang.org`) |
-| `-v`, `--verbose` | Log HTTP requests to stderr |
+| `-v`, `--verbose` | Log HTTP requests and git commands to stderr |
 
 Exit codes: `0` ok, `1` errors or pending changes with `-c`, `2` bad options.
 
