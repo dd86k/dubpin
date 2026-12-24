@@ -397,10 +397,7 @@ Plan planRepository(ref Context ctx, ref const RepoDependency dep)
 
 	Nullable!SemVer base = releases.versionOf(commit);
 	if (base.isNull)
-	{
-		warn(dep.name, ": commit ", commit.abbrev, " matches no version tag, skipping");
 		return skip(p, "commit matches no version tag");
-	}
 	p.from = commit.abbrev ~ " (" ~ base.get.text ~ ")";
 
 	SemVer target;
