@@ -88,7 +88,7 @@ int main(string[] args)
 			"to-version", "Turn repository commits into registry versions, if released there", &opt.toVersion,
 			"allow-downgrades", "Allow pinning older than the current constraint", &opt.allowDowngrades,
 			"v|verbose", "Log HTTP requests and git commands to stderr", &opt.verbose,
-			"version", "Print version and exit", &showVersion,
+			"version", "Print version and build date, then exit", &showVersion,
 		);
 	}
 	catch (Exception e)
@@ -108,6 +108,7 @@ int main(string[] args)
 	if (showVersion)
 	{
 		writeln("dubpin ", DUBPIN_VERSION);
+		writeln("built  ", __TIMESTAMP__);
 		return 0;
 	}
 	if (opt.toCommit && opt.toVersion)
