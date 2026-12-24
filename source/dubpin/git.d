@@ -1,4 +1,4 @@
-/// Release tag lookups on remote git repositories through git(1).
+/// Release tag and default branch lookups on remote git repositories through git(1).
 module dubpin.git;
 
 import std.algorithm.searching : startsWith;
@@ -57,10 +57,11 @@ struct Release
 	Commit commit; /// Tagged commit.
 }
 
-/// Version tags of a repository in ascending order.
+/// Version tags of a repository in ascending order, and its default branch.
 struct Releases
 {
 	Release[] list; /// Releases.
+	Nullable!Commit head; /// Tip of the default branch, or null if unknown.
 
 	/// Versions in ascending order.
 	SemVer[] versions() const
@@ -90,7 +91,7 @@ struct Releases
 /// Git client with a per-repository cache.
 final class Git
 {
-	/// Version tags of the repository at url.
+	/// Version tags and default branch of the repository at url.
 	/// Throws: GitMissingException if git cannot start, Exception if the lookup failed.
 	Releases releases(string url)
 	{
@@ -102,7 +103,8 @@ final class Git
 
 		if (env is null) env = quietEnvironment();
 		// "--" stops a url starting with a dash from being read as an option
-		Tuple!(int, "status", string, "output") res = run(["git", "ls-remote", "--tags", "--", url], env);
+		Tuple!(int, "status", string, "output") res = run(
+			["git", "ls-remote", "--", url, "HEAD", "refs/tags/*"], env);
 
 		Lookup l;
 		if (res.status)
@@ -159,12 +161,13 @@ private:
 	}
 }
 
-/// Sorted releases from "git ls-remote --tags" output, skipping tags that are not versions.
+/// Sorted releases and HEAD from "git ls-remote" output, skipping tags that are not versions.
 private Releases parseReleases(string output)
 {
 	enum TAGS = "refs/tags/";
 	enum PEELED = "^{}";
 
+	Releases r;
 	Release[string] byTag;
 	foreach (string line; output.lineSplitter)
 	{
@@ -172,6 +175,7 @@ private Releases parseReleases(string output)
 		if (tab < 0) continue;
 		Nullable!Commit commit = parseCommit(line[0 .. tab]);
 		string tag = line[tab + 1 .. $];
+		if (tag == "HEAD") r.head = commit;
 		if (commit.isNull || tag.startsWith(TAGS) == false) continue;
 		tag = tag[TAGS.length .. $];
 
@@ -185,7 +189,6 @@ private Releases parseReleases(string output)
 	}
 
 	// DUB only knows "v" tags, so they win over a bare tag of the same version
-	Releases r;
 	foreach (string tag, Release release; byTag)
 		if (tag[0] == 'v' || ("v" ~ tag) !in byTag) r.list ~= release;
 	r.list.sort!((a, b) => a.ver == b.ver ? a.ver.text < b.ver.text : a.ver < b.ver);
@@ -198,6 +201,7 @@ unittest
 	enum B = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 	enum C = "cccccccccccccccccccccccccccccccccccccccc";
 	Releases r = parseReleases(
+		A ~ "\tHEAD\n" ~
 		C ~ "\trefs/tags/v1.10.0\n" ~
 		B ~ "\trefs/tags/v1.2.0\n" ~
 		A ~ "\trefs/tags/v1.2.0^{}\n" ~
@@ -205,11 +209,13 @@ unittest
 		B ~ "\trefs/tags/nightly\n" ~
 		B ~ "\trefs/tags/2.0.0-rc.1\n");
 	assert(r.list.length == 3);
+	assert(r.head.get == Commit(A));
 	assert(r.list[0] == Release(parseSemVer("1.2.0").get, Commit(A)));
 	assert(r.commitOf(parseSemVer("1.10.0").get).get == Commit(C));
 	assert(r.versionOf(parseCommit("BBBBBBB").get).get.text == "2.0.0-rc.1");
 	assert(r.versionOf(parseCommit("abcdef0").get).isNull);
 	assert(parseReleases("").list.length == 0);
+	assert(parseReleases("").head.isNull);
 
 	assert(parseCommit("abc").isNull);
 	assert(parseCommit("~master").isNull);

@@ -1,7 +1,7 @@
 /// dubpin: upgrade DUB dependencies and pin them to exact versions.
 module main;
 
-import std.algorithm.searching : canFind;
+import std.algorithm.searching : canFind, startsWith;
 import std.algorithm.sorting : sort;
 import std.file : SpanMode, dirEntries, exists, isDir, readText, write;
 import std.getopt;
@@ -337,7 +337,7 @@ Registry registryOf(ref Context ctx)
 	return ctx.registry;
 }
 
-/// Decide the commit for a repository dependency from the version tags of its remote.
+/// Decide the commit for a repository dependency from the version tags or default branch of its remote.
 Plan planRepository(ref Context ctx, ref const RepoDependency dep)
 {
 	Plan p = Plan(dep.base);
@@ -397,7 +397,7 @@ Plan planRepository(ref Context ctx, ref const RepoDependency dep)
 
 	Nullable!SemVer base = releases.versionOf(commit);
 	if (base.isNull)
-		return skip(p, "commit matches no version tag");
+		return planHead(p, dep, commit, releases);
 	p.from = commit.abbrev ~ " (" ~ base.get.text ~ ")";
 
 	SemVer target;
@@ -413,6 +413,25 @@ Plan planRepository(ref Context ctx, ref const RepoDependency dep)
 	Commit next = releases.commitOf(target).get;
 	p.edits = [Edit(dep.start, dep.end, next.hash)];
 	p.to = next.abbrev ~ " (" ~ target.text ~ ")";
+	p.status = Status.changed;
+	return p;
+}
+
+/// Plan moving a repository dependency at an untagged commit to the tip of the default branch.
+Plan planHead(Plan p, ref const RepoDependency dep, Commit commit, ref const Releases releases)
+{
+	if (releases.head.isNull)
+		return skip(p, "no matching version tag or default branch");
+	Commit head = releases.head.get;
+	if (head.hash.startsWith(commit.hash))
+	{
+		p.status = Status.current;
+		return p;
+	}
+
+	Nullable!SemVer ver = releases.versionOf(head);
+	p.edits = [Edit(dep.start, dep.end, head.hash)];
+	p.to = head.abbrev ~ " (" ~ (ver.isNull ? "HEAD" : ver.get.text) ~ ")";
 	p.status = Status.changed;
 	return p;
 }

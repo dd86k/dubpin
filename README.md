@@ -17,9 +17,9 @@ understand.
 
 - Works on `dub.json`, `dub.sdl`, and `package.json`.
 - Edits recipes in place, so comments and formatting survive.
-- Upgrades `repository` commits to the commit of the newest version tag, if the
-  current commit is tagged too. Needs `git` in PATH, skipped with a warning
-  otherwise.
+- Upgrades `repository` commits: tagged commits move to the newest version tag,
+  untagged ones to the tip of the default branch. Needs `git` in PATH, skipped
+  with a warning otherwise.
 - Converts between registry versions and repository commits with `--to-commit`
   and `--to-version`. Anything that can't be converted keeps its form, with a
   warning.
